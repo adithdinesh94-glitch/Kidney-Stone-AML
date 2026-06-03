@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environment
+.venv/
+
+# Datasets
+dataset/
+dataset_split/
+dncnn_dataset/
+
+# Outputs
+results/
+models/
+
+# macOS
+.DS_Store
+
+# VS Code
+.vscode/
