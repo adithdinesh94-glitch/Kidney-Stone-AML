@@ -22,7 +22,7 @@ print("Using device:", device)
 # ==========================
 
 BATCH_SIZE = 32
-EPOCHS = 5
+EPOCHS = 10
 LEARNING_RATE = 1e-3
 
 # ==========================
@@ -76,7 +76,7 @@ class DnCNNDataset(Dataset):
 
 class DnCNN(nn.Module):
 
-    def __init__(self, depth=17, channels=32, image_channels=3):
+    def __init__(self, depth=17, channels=64, image_channels=3):
         super().__init__()
 
         layers = []
@@ -134,6 +134,12 @@ optimizer = torch.optim.Adam(
     lr=LEARNING_RATE
 )
 
+scheduler = torch.optim.lr_scheduler.StepLR(
+    optimizer,
+    step_size=3,
+    gamma=0.1
+)
+
 # ==========================
 # TRAINING LOOP
 # ==========================
@@ -185,8 +191,10 @@ for epoch in range(EPOCHS):
     remaining_epochs = EPOCHS - (epoch + 1)
     eta_total = epoch_time * remaining_epochs
 
+    scheduler.step()
+
     print(
-        f"Epoch [{epoch+1}/{EPOCHS}] | Loss: {avg_loss:.6f} | Time: {epoch_time:.1f}s | Remaining: {eta_total/60:.1f} min"
+        f"Epoch [{epoch+1}/{EPOCHS}] | Loss: {avg_loss:.6f} | LR: {scheduler.get_last_lr()[0]:.6f} | Time: {epoch_time:.1f}s | Remaining: {eta_total/60:.1f} min"
     )
 
 # ==========================

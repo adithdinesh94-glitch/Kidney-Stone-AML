@@ -230,6 +230,12 @@ Visual inspection of recovered images showed:
 - Recovered images appeared visually similar to the original images.
 - Predicted noise maps matched the adversarial perturbation patterns introduced by FGSM.
 
+### Important Note
+
+All DnCNN results reported above were obtained using FGSM-generated adversarial examples.
+
+The ability of DnCNN to generalize to stronger iterative attacks such as PGD has not yet been evaluated and forms the next phase of this research.
+
 ---
 
 ## Overall Findings
@@ -251,6 +257,143 @@ Visual inspection of recovered images showed:
 
 ---
 
+
+## PGD Evaluation Debugging and Reproducibility Notes
+
+### Initial Observation
+- During the first PGD evaluation run, the measured clean accuracy was only 57.43%.
+- This result contradicted the previously verified baseline accuracy of 100.00%.
+- Since the original FGSM evaluation achieved nearly perfect accuracy at small epsilon values, the 57.43% result indicated an evaluation pipeline issue rather than model failure.
+
+### Root Cause Analysis
+The ResNet50 model was trained using ImageNet normalization:
+
+```python
+transforms.Normalize(
+    mean=[0.485, 0.456, 0.406],
+    std=[0.229, 0.224, 0.225]
+)
+```
+
+However, the initial PGD evaluation script used only:
+
+```python
+transforms.Resize((224, 224))
+transforms.ToTensor()
+```
+
+without normalization.
+
+As a result, the model received inputs from a different distribution than the one used during training.
+
+### Correction
+The PGD evaluation pipeline was updated to use the same preprocessing as training:
+
+```python
+transforms.Resize((224, 224))
+transforms.ToTensor()
+transforms.Normalize(
+    mean=[0.485, 0.456, 0.406],
+    std=[0.229, 0.224, 0.225]
+)
+```
+
+### Result After Fix
+| Evaluation | Accuracy (%) |
+|------------|-------------|
+| Before Normalization Fix | 57.43 |
+| After Normalization Fix | 100.00 |
+
+### Additional PGD Correction
+After enabling normalization, the PGD implementation was also updated.
+
+The original implementation clipped perturbed images using:
+
+```python
+torch.clamp(..., min=0, max=1)
+```
+
+which is only valid for unnormalized images.
+
+The attack was modified to use normalized bounds derived from the ImageNet mean and standard deviation values used during training.
+
+### Key Research Note
+To ensure valid adversarial evaluation, the following preprocessing pipeline must remain identical during:
+
+- Training
+- Validation
+- Testing
+- FGSM Evaluation
+- PGD Evaluation
+- Defense Evaluation
+
+Any mismatch in preprocessing can produce misleading accuracy measurements and incorrect conclusions regarding model robustness.
+
+### Lesson Learned
+A preprocessing mismatch reduced measured accuracy from 100.00% to 57.43% despite using the same trained model. This highlights the importance of maintaining consistent data preprocessing throughout the entire adversarial machine learning pipeline.
+
+---
+
+## PGD Robustness Evaluation
+
+### Objective
+To evaluate the robustness of the trained ResNet50 classifier against stronger iterative adversarial attacks using Projected Gradient Descent (PGD).
+
+### PGD Configuration
+
+| Parameter | Value |
+|------------|------------|
+| Attack Type | White-Box |
+| Alpha (Step Size) | 0.01 |
+| Steps | 40 |
+| Test Images | 1414 |
+| Classifier | ResNet50 |
+
+### PGD Results
+
+| Epsilon (ε) | Accuracy (%) |
+|------------|-------------|
+| 0.01 | 97.24 |
+| 0.02 | 6.08 |
+| 0.03 | 0.00 |
+
+### Comparison with FGSM
+
+| Epsilon | FGSM Accuracy (%) | PGD Accuracy (%) |
+|----------|----------|----------|
+| 0.01 | 99.93 | 97.24 |
+| 0.03 | 99.72 | 0.00 |
+
+### Observations
+
+- PGD is substantially stronger than FGSM.
+- At ε = 0.01, classifier performance remains high.
+- At ε = 0.02, accuracy drops sharply to 6.08%.
+- At ε = 0.03, PGD causes complete classification failure.
+- Robustness against FGSM does not imply robustness against PGD.
+- The classifier is highly vulnerable to iterative adversarial attacks.
+
+### Research Significance
+
+The large gap between FGSM and PGD performance demonstrates the need for attack-independent defense mechanisms.
+
+Current pipeline under investigation:
+
+PGD Attack
+↓
+DnCNN Defense
+↓
+ResNet50 Classifier
+
+### Planned Experiments
+
+1. Evaluate PGD → DnCNN → ResNet50.
+2. Measure PGD accuracy recovery after DnCNN.
+3. Determine whether DnCNN generalizes to unseen attack types.
+4. Investigate Elastic Weight Consolidation (EWC) for incremental adversarial learning.
+
+---
+
 ## Current Status
 
 ### Completed
@@ -266,8 +409,10 @@ Visual inspection of recovered images showed:
 - DnCNN defense evaluation
 
 ### Next Steps
-- Implement CFML defense module
-- Integrate CFML with DnCNN pipeline
-- Evaluate DnCNN + CFML performance
-- Compare baseline, attacked, DnCNN-defended and CFML-defended results
-- Generate final project report and result analysis
+- Evaluate FGSM-trained DnCNN on PGD adversarial examples.
+- Measure PGD accuracy before and after DnCNN defense.
+- Determine whether DnCNN generalizes to unseen attack types.
+- Generate PGD-denoised image visualizations.
+- Investigate Elastic Weight Consolidation (EWC) for incremental adversarial learning.
+- Extend the defense framework to support multiple attacks (FGSM, PGD, and MIM).
+- Develop a classifier-independent adversarial defense pipeline.
