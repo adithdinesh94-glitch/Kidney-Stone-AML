@@ -19,10 +19,32 @@ print("Using device:", device)
 # PARAMETERS
 # ==========================
 
-# Batch 1 (weak attacks)
-EPSILONS = [0.02, 0.05]
-ALPHA = 0.01
 STEPS = 40
+
+# All epsilon values (same as FGSM for fair comparison)
+ALL_EPSILONS = [0.01, 0.03, 0.05, 0.10, 0.20, 0.30]
+
+# ========================================
+# BATCH SELECTION: Choose which batch to run
+# ========================================
+# Batch 1: Weak attacks
+#BATCH = 1
+# Batch 2: Medium attacks
+BATCH = 2
+# Batch 3: Strong attacks
+# BATCH = 3
+
+if BATCH == 1:
+    EPSILONS = [0.01, 0.03, 0.05]
+    print("\n🔹 Running BATCH 1: Weak Attacks")
+elif BATCH == 2:
+    EPSILONS = [0.10, 0.20]
+    print("\n🔹 Running BATCH 2: Medium Attacks")
+elif BATCH == 3:
+    EPSILONS = [0.30]
+    print("\n🔹 Running BATCH 3: Strong Attacks")
+else:
+    raise ValueError(f"Invalid BATCH number: {BATCH}. Choose 1, 2, or 3.")
 
 # ==========================
 # DATASET
@@ -86,8 +108,18 @@ NORM_MAX = (1 - MEAN) / STD
 # ==========================
 
 
-def pgd_attack(model, images, labels, epsilon, alpha, steps):
-
+def pgd_attack(model, images, labels, epsilon, steps):
+    """
+    PGD Attack: Alpha (step size) is dynamically scaled with epsilon
+    for consistent convergence across different perturbation budgets.
+    
+    Args:
+        epsilon: perturbation budget (L-infinity norm)
+        steps: number of PGD iterations
+        alpha: automatically computed as epsilon / steps
+    """
+    alpha = epsilon / steps  # Dynamic step size scaled by epsilon
+    
     original_images = images.clone().detach()
 
     perturbed_images = images.clone().detach()
@@ -139,6 +171,9 @@ for images, labels in test_loader:
 clean_accuracy = 100 * clean_correct / len(test_dataset)
 
 print(f"\nClean Accuracy = {clean_accuracy:.2f}%")
+print("\n" + "=" * 60)
+print(f"Testing Epsilons: {EPSILONS}")
+print(f"Steps: {STEPS}, Dynamic Alpha: epsilon/{STEPS}")
 print("=" * 60)
 
 overall_start_time = time.time()
@@ -165,7 +200,6 @@ for eps_idx, EPSILON in enumerate(EPSILONS, start=1):
             images,
             labels,
             EPSILON,
-            ALPHA,
             STEPS
         )
 
