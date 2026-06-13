@@ -8,411 +8,125 @@
 
 ---
 
-## Dataset
-- Total Images: 9,416
-- Image Type: Kidney Ultrasound
-- Classes:
-  - Normal Kidney
-  - Kidney Stone
+## Dataset & Baseline
 
-### Dataset Split
-- Train: 70%
-- Validation: 15%
-- Test: 15%
+- **Images**: 9,416 kidney ultrasound scans (70% train / 15% val / 15% test)
+- **Classes**: Normal kidney / Kidney stone
+- **Model**: ResNet50 (ImageNet pretrained, binary output)
+- **Baseline Accuracy**: 100% (test set)
 
 ---
 
-## Model
-### Architecture
-- ResNet50 (Pretrained on ImageNet)
-- Transfer Learning Used
-- Final Layer Modified for Binary Classification
+## Methods
 
-### Why ResNet50?
-- Strong image classification performance
-- Deep CNN architecture
-- Uses residual (skip) connections
-- Suitable for transfer learning
+### Attack Methods
+
+**FGSM (Fast Gradient Sign Method)**
+$$x_{adv} = x + \varepsilon \cdot \text{sign}(\nabla_x J(\theta, x, y))$$
+
+- Single-step attack
+- Computational cost: O(1) per image
+
+**PGD (Projected Gradient Descent)**
+$$x_{t+1} = \Pi_{B_\infty(\varepsilon)}(x_t + \alpha \cdot \text{sign}(\nabla_x J(\theta, x_t, y)))$$
+
+- Multi-step attack (40 iterations)
+- Dynamic step size: $\alpha = \varepsilon / \text{steps}$
+- Computational cost: O(steps) per image
+- Known to be stronger than single-step attacks
+
+### Defense Mechanism
+
+**DnCNN (Denoising Convolutional Neural Network)**
+- Architecture: 17 conv layers, 32 channels
+- Training objective: Predict adversarial noise from attacked images
+- Defense workflow: Noise prediction → Image recovery → Classification
 
 ---
 
-## Baseline Evaluation
+## Results
 
-| Metric | Value |
+### 1. Single-Step vs Multi-Step Attacks
+
+| Epsilon | FGSM Accuracy | PGD Accuracy | Gap |
+|---------|---------------|--------------|-----|
+| 0.01    | 99.93%        | 32.67%       | 67.3 |
+| 0.03    | 99.72%        | 2.33%        | 97.4 |
+| 0.05    | 99.72%        | 0.07%        | 99.7 |
+| 0.10    | 97.24%        | 0.00%        | 97.2 |
+| 0.20    | 86.78%        | 0.00%        | 86.8 |
+| 0.30    | 58.42%        | 0.00%        | 58.4 |
+
+**Finding**: PGD is substantially more effective than FGSM. Even at ε=0.01, PGD reduces accuracy to 32.67%, while FGSM has minimal impact.
+
+### 2. FGSM vs Random Noise
+
+| Epsilon | FGSM Accuracy | Random Noise Accuracy |
+|---------|---------------|----------------------|
+| 0.10    | 97.24%        | 99.93%                |
+| 0.20    | 86.78%        | 97.67%                |
+| 0.30    | 58.42%        | 93.71%                |
+| 0.50    | 53.11%        | 78.85%                |
+
+**Finding**: FGSM exploits model-specific gradients and is significantly more damaging than random image corruption.
+
+### 3. DnCNN Robustness Against FGSM
+
+| Scenario | Accuracy |
 |----------|----------|
-| Test Accuracy | 100.00% |
+| Clean    | 100.00%  |
+| FGSM (ε=0.30) | 58.42% |
+| + DnCNN  | 100.00%  |
+| FGSM (ε=0.50) | 53.11% |
+| + DnCNN  | 79.56%   |
 
-### Notes
-- Perfect accuracy achieved on the test set.
-- Dataset may contain highly similar ultrasound frames.
-- Possible duplicate images or patient-level leakage.
-- Measurement annotations may provide additional cues.
-
----
-
-## FGSM Attack
-
-### Attack Type
-- White-Box Attack
-
-### FGSM Equation
-
-```text
-x_adv = x + ε · sign(∇ₓJ(θ, x, y))
-```
-
-### Parameters
-- ε (Epsilon) = Attack Strength
-
-### Meaning
-- x = Original Image
-- x_adv = Adversarial Image
-- ε = Perturbation Magnitude
-- ∇ₓJ = Gradient of Loss w.r.t Image
-- sign() = Direction of Perturbation
-
-### FGSM Workflow
-1. Load trained ResNet50 model.
-2. Load test images.
-3. Compute image gradients using backpropagation.
-4. Generate adversarial images.
-5. Evaluate model performance on attacked images.
+**Finding**: DnCNN fully recovers accuracy at its training epsilon (0.30) and partially recovers at stronger attacks (0.50).
 
 ---
 
-## FGSM Robustness Test
+## 4. DnCNN Generalization to PGD
 
-| Epsilon | Accuracy (%) |
-|----------|-------------|
-| 0.00 | 100.00 |
-| 0.01 | 99.93 |
-| 0.03 | 99.72 |
-| 0.05 | 99.72 |
-| 0.10 | 97.24 |
-| 0.20 | 86.78 |
-| 0.30 | 58.42 |
-| 0.40 | 53.18 |
-| 0.50 | 53.11 |
+| Epsilon | PGD Only Accuracy | PGD + DnCNN Accuracy | Improvement |
+|----------|----------|----------|----------|
+| 0.01 | 32.67% | 95.97% | +63.30% |
+| 0.03 | 2.33% | 90.10% | +87.77% |
+| 0.05 | 0.07% | 83.38% | +83.31% |
 
-### Observations
-- Small perturbations (ε ≤ 0.05) have minimal impact.
-- Accuracy begins to decrease significantly from ε = 0.20.
-- Strong attacks (ε ≥ 0.30) reduce accuracy to nearly 53–58%.
-- The classifier is robust to weak attacks but vulnerable to strong FGSM perturbations.
+**Finding**:
+- DnCNN was trained only on FGSM-generated adversarial examples.
+- Despite never seeing PGD attacks during training, DnCNN substantially improved robustness against PGD.
+- Accuracy recovery exceeded 80 percentage points for ε = 0.03 and ε = 0.05.
+- The defense appears to learn general adversarial noise characteristics rather than only FGSM-specific perturbations.
+- These results suggest that the proposed defense has attack-independent behavior and can generalize to stronger iterative attacks.
 
----
+### Research Impact
 
-## FGSM Validation using Random Noise
-
-To verify that the accuracy reduction was caused by adversarial perturbations rather than ordinary image corruption, a random noise experiment was performed.
-
-### Random Noise Results
-
-| Epsilon | Accuracy (%) |
-|----------|-------------|
-| 0.00 | 100.00 |
-| 0.10 | 99.93 |
-| 0.20 | 97.67 |
-| 0.30 | 93.71 |
-| 0.40 | 89.96 |
-| 0.50 | 78.85 |
-
-### Observation
-- Random noise caused only a moderate reduction in accuracy.
-- FGSM caused a much larger performance drop at the same epsilon values.
-- At ε = 0.30:
-  - FGSM Accuracy = 58.42%
-  - Random Noise Accuracy = 93.71%
-- This confirms that FGSM exploits model gradients and is significantly more effective than ordinary random image corruption.
+The original expectation was that an FGSM-trained DnCNN would fail on PGD attacks. However, the experimental results demonstrate strong cross-attack generalization. This finding strengthens the proposed defense framework and motivates further evaluation against additional attack types such as MIM (Momentum Iterative Method).
 
 ---
 
-## Key Findings
-
-- Baseline Accuracy: 100.00%
-- FGSM Accuracy at ε = 0.50: 53.11%
-- Random Noise Accuracy at ε = 0.50: 78.85%
-- Maximum accuracy reduction under FGSM: approximately 47%
-
-### Conclusion
-The ResNet50 classifier achieves perfect accuracy on clean test images but is vulnerable to strong adversarial perturbations. FGSM attacks are substantially more damaging than random noise, demonstrating that the attack successfully exploits model-specific weaknesses.
-
----
-
-## DnCNN Dataset Generation
-
-FGSM adversarial examples were generated from the training dataset using ε = 0.30.
-
-Generated Dataset:
-- Clean Images: 6590
-- Attacked Images: 6590
-- Noise Tensors: 6590
-
-Training Objective:
-- Input: FGSM Attacked Image
-- Target: Adversarial Noise = (Attacked Image − Clean Image)
-
-The DnCNN model was trained to estimate adversarial perturbations so that the predicted noise can later be removed from attacked images.
-
----
-
-## DnCNN Training
-
-### Model Configuration
-- Architecture: DnCNN
-- Depth: 17 Convolution Layers
-- Channels: 32
-- Parameters: 141,443
-
-### Training Configuration
-- Batch Size: 32
-- Epochs: 5
-- Optimizer: Adam
-- Learning Rate: 0.001
-- Loss Function: Mean Squared Error (MSE)
-- Device: Apple Silicon MPS
-
-### Training Loss
-
-| Epoch | Loss |
-|----------|----------|
-| 1 | 0.053360 |
-| 2 | 0.019423 |
-| 3 | 0.004770 |
-| 4 | 0.001582 |
-| 5 | 0.002665 |
-
-### Observation
-- Training loss decreased significantly across epochs.
-- DnCNN successfully learned the FGSM perturbation pattern.
-- Convergence was achieved by approximately Epoch 4.
-- The slight increase in Epoch 5 loss is likely due to mini-batch variation and does not indicate training failure.
-
----
-
-## Key Findings
-
-- Baseline Accuracy: 100.00%
-- FGSM Accuracy at ε = 0.50: 53.11%
-- Random Noise Accuracy at ε = 0.50: 78.85%
-- DnCNN successfully learned adversarial noise patterns generated by FGSM.
-
-### Conclusion
-The ResNet50 classifier achieves perfect performance on clean images but is vulnerable to strong FGSM attacks. Random-noise validation confirmed that the degradation is caused by adversarial perturbations rather than ordinary image corruption. DnCNN was successfully trained to estimate FGSM noise and will be evaluated as a defense mechanism in the next phase.
-
----
-
-## DnCNN Defense Evaluation
-
-The trained DnCNN model was evaluated as a defense against FGSM adversarial attacks.
-
-### Defense Results
-
-| Evaluation | Accuracy (%) |
-|------------|-------------|
-| Clean Images | 100.00 |
-| FGSM (ε = 0.30) | 58.42 |
-| FGSM (ε = 0.30) + DnCNN | 100.00 |
-| FGSM (ε = 0.50) | 53.11 |
-| FGSM (ε = 0.50) + DnCNN | 79.56 |
-
-### Observation
-- DnCNN completely recovered classification performance for FGSM attacks generated with ε = 0.30.
-- DnCNN improved accuracy from 53.11% to 79.56% under a stronger FGSM attack (ε = 0.50).
-- Accuracy recovery at ε = 0.50 was 26.45 percentage points.
-- The defense performs best on the attack strength used during training (ε = 0.30).
-- DnCNN generalizes reasonably well to stronger attacks, although performance decreases as attack strength increases.
-
-### Visual Validation
-Visual inspection of recovered images showed:
-- Strong FGSM artifacts were removed.
-- Kidney ultrasound structures were preserved.
-- Recovered images appeared visually similar to the original images.
-- Predicted noise maps matched the adversarial perturbation patterns introduced by FGSM.
-
-### Important Note
-
-All DnCNN results reported above were obtained using FGSM-generated adversarial examples.
-
-The ability of DnCNN to generalize to stronger iterative attacks such as PGD has not yet been evaluated and forms the next phase of this research.
-
----
-
-## Overall Findings
-
-| Scenario | Accuracy (%) |
-|------------|-------------|
-| Clean Images | 100.00 |
-| FGSM (ε = 0.30) | 58.42 |
-| FGSM (ε = 0.50) | 53.11 |
-| Random Noise (ε = 0.50) | 78.85 |
-| FGSM (ε = 0.50) + DnCNN | 79.56 |
-
-### Key Conclusions
-- The ResNet50 classifier is highly vulnerable to FGSM adversarial attacks.
-- FGSM perturbations are significantly more damaging than ordinary random noise.
-- DnCNN successfully learns and removes adversarial perturbations.
-- The proposed DnCNN defense substantially restores classifier performance.
-- Defense effectiveness is strongest when evaluated on attack strengths similar to those used during training.
-
----
-
-
-## PGD Evaluation Debugging and Reproducibility Notes
-
-### Initial Observation
-- During the first PGD evaluation run, the measured clean accuracy was only 57.43%.
-- This result contradicted the previously verified baseline accuracy of 100.00%.
-- Since the original FGSM evaluation achieved nearly perfect accuracy at small epsilon values, the 57.43% result indicated an evaluation pipeline issue rather than model failure.
-
-### Root Cause Analysis
-The ResNet50 model was trained using ImageNet normalization:
-
-```python
-transforms.Normalize(
-    mean=[0.485, 0.456, 0.406],
-    std=[0.229, 0.224, 0.225]
-)
-```
-
-However, the initial PGD evaluation script used only:
-
-```python
-transforms.Resize((224, 224))
-transforms.ToTensor()
-```
-
-without normalization.
-
-As a result, the model received inputs from a different distribution than the one used during training.
-
-### Correction
-The PGD evaluation pipeline was updated to use the same preprocessing as training:
-
-```python
-transforms.Resize((224, 224))
-transforms.ToTensor()
-transforms.Normalize(
-    mean=[0.485, 0.456, 0.406],
-    std=[0.229, 0.224, 0.225]
-)
-```
-
-### Result After Fix
-| Evaluation | Accuracy (%) |
-|------------|-------------|
-| Before Normalization Fix | 57.43 |
-| After Normalization Fix | 100.00 |
-
-### Additional PGD Correction
-After enabling normalization, the PGD implementation was also updated.
-
-The original implementation clipped perturbed images using:
-
-```python
-torch.clamp(..., min=0, max=1)
-```
-
-which is only valid for unnormalized images.
-
-The attack was modified to use normalized bounds derived from the ImageNet mean and standard deviation values used during training.
-
-### Key Research Note
-To ensure valid adversarial evaluation, the following preprocessing pipeline must remain identical during:
-
-- Training
-- Validation
-- Testing
-- FGSM Evaluation
-- PGD Evaluation
-- Defense Evaluation
-
-Any mismatch in preprocessing can produce misleading accuracy measurements and incorrect conclusions regarding model robustness.
-
-### Lesson Learned
-A preprocessing mismatch reduced measured accuracy from 100.00% to 57.43% despite using the same trained model. This highlights the importance of maintaining consistent data preprocessing throughout the entire adversarial machine learning pipeline.
-
----
-
-## PGD Robustness Evaluation
-
-### Objective
-To evaluate the robustness of the trained ResNet50 classifier against stronger iterative adversarial attacks using Projected Gradient Descent (PGD).
-
-### PGD Configuration
-
-| Parameter | Value |
-|------------|------------|
-| Attack Type | White-Box |
-| Alpha (Step Size) | 0.01 |
-| Steps | 40 |
-| Test Images | 1414 |
-| Classifier | ResNet50 |
-
-### PGD Results
-
-| Epsilon (ε) | Accuracy (%) |
-|------------|-------------|
-| 0.01 | 97.24 |
-| 0.02 | 6.08 |
-| 0.03 | 0.00 |
-
-### Comparison with FGSM
-
-| Epsilon | FGSM Accuracy (%) | PGD Accuracy (%) |
-|----------|----------|----------|
-| 0.01 | 99.93 | 97.24 |
-| 0.03 | 99.72 | 0.00 |
-
-### Observations
-
-- PGD is substantially stronger than FGSM.
-- At ε = 0.01, classifier performance remains high.
-- At ε = 0.02, accuracy drops sharply to 6.08%.
-- At ε = 0.03, PGD causes complete classification failure.
-- Robustness against FGSM does not imply robustness against PGD.
-- The classifier is highly vulnerable to iterative adversarial attacks.
-
-### Research Significance
-
-The large gap between FGSM and PGD performance demonstrates the need for attack-independent defense mechanisms.
-
-Current pipeline under investigation:
-
-PGD Attack
-↓
-DnCNN Defense
-↓
-ResNet50 Classifier
-
-### Planned Experiments
-
-1. Evaluate PGD → DnCNN → ResNet50.
-2. Measure PGD accuracy recovery after DnCNN.
-3. Determine whether DnCNN generalizes to unseen attack types.
-4. Investigate Elastic Weight Consolidation (EWC) for incremental adversarial learning.
-
----
-
-## Current Status
-
-### Completed
-- Dataset preparation
-- Dataset splitting
-- ResNet50 training
-- Baseline evaluation
-- Multi-epsilon FGSM evaluation
-- Random-noise validation
-- DnCNN dataset generation
-- DnCNN training
-- DnCNN visual validation
-- DnCNN defense evaluation
-
-### Next Steps
-- Evaluate FGSM-trained DnCNN on PGD adversarial examples.
-- Measure PGD accuracy before and after DnCNN defense.
-- Determine whether DnCNN generalizes to unseen attack types.
-- Generate PGD-denoised image visualizations.
-- Investigate Elastic Weight Consolidation (EWC) for incremental adversarial learning.
-- Extend the defense framework to support multiple attacks (FGSM, PGD, and MIM).
-- Develop a classifier-independent adversarial defense pipeline.
+## Discussion & Future Work
+
+### Key Observations
+
+1. **Attack Strength Hierarchy**: PGD >> FGSM >> Random Noise
+   - Multi-step optimization substantially improves attack effectiveness
+   - Gradient-based perturbations are more damaging than random noise
+
+2. **Defense Limitations**:
+   - DnCNN performs well on FGSM but generalization to PGD is unknown
+   - Possible gradient obfuscation: DnCNN may be masking gradients rather than robust defense
+
+3. **Medical Imaging Context**:
+   - Even small perturbations (ε=0.01) cause 67% accuracy drop under PGD
+   - Clinical deployment requires robustness guarantees against stronger attacks
+
+### Next Phase
+
+- [x] Evaluate FGSM-trained DnCNN on PGD attacks
+- [x] Analyze PGD defense performance
+- [ ] Generate visual comparison (Original / PGD / Recovered / Noise)
+- [ ] Evaluate DnCNN against MIM attacks
+- [ ] Analyze defense generalization across multiple attack types
+- [ ] Investigate whether EWC is necessary after multi-attack evaluation
+- [ ] Develop a unified adversarial defense framework
